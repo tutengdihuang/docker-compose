@@ -129,6 +129,38 @@ register_node_exporter() {
     fi
 }
 
+# 注册 PostgreSQL 服务
+register_postgresql() {
+    echo "🐘 注册 PostgreSQL 服务..."
+    curl -X PUT --data '{
+        "Name": "postgresql",
+        "ID": "postgresql-192.168.100.200-10001",
+        "Address": "192.168.100.200",
+        "Port": 10001,
+        "Tags": [
+            "cluster=HGDB",
+            "datacenter=北中心",
+            "instance=192.168.100.200",
+            "job=postgresql",
+            "port=10002",
+            "replica=0",
+            "service=非车数字化出单系统_电子签名"
+        ],
+        "Check": {
+            "HTTP": "http://192.168.100.200:9090/-/healthy",
+            "Interval": "10s",
+            "Timeout": "5s"
+        }
+    }' "$CONSUL_URL/v1/agent/service/register"
+    
+    if [ $? -eq 0 ]; then
+        echo "✅ PostgreSQL 服务注册成功"
+    else
+        echo "❌ PostgreSQL 服务注册失败"
+        return 1
+    fi
+}
+
 # 显示注册结果
 show_registered_services() {
     echo ""
@@ -147,6 +179,7 @@ main() {
     register_prometheus
     register_windows_exporter
     register_node_exporter
+    register_postgresql
     
     # 显示结果
     show_registered_services

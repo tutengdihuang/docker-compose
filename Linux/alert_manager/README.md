@@ -8,15 +8,10 @@
 - **🟡 South环境** (生产南中心) - 8501端口段  
 - **🔵 Test环境** (测试中心) - 8502端口段
 
-当你运行 `docker-compose up -d` 时，系统会自动：
-1. 启动三套完整的监控服务（包含 Consul、Prometheus、Thanos、Alertmanager、Node Exporter、Process Exporter）
-2. 等待每套环境的 Consul 健康检查通过
-3. 自动运行对应的初始化脚本注册服务
-4. 执行完整的健康检查验证
-
 ## ⚡ 快速开始
 
 ### 🚀 方法一：使用启动脚本（推荐）
+
 ```bash
 cd Linux/alert_manager
 ./start_exporters.sh
@@ -30,20 +25,122 @@ cd Linux/alert_manager
 - ✅ 显示详细状态信息
 
 ### 🚀 方法二：直接使用 Docker Compose
+
 ```bash
 cd Linux/alert_manager
 docker-compose up -d
 ```
 
-**查看健康检查状态**：
-```bash
-# 查看初始化容器日志
-docker logs health-check-init
+## 📖 完整启动流程（逐步启动）
 
-# 查看环境初始化日志
-docker logs consul-init-north   # North环境初始化日志
-docker logs consul-init-south   # South环境初始化日志
-docker logs consul-init-test    # Test环境初始化日志
+如果遇到问题或需要逐步启动，可以按照以下步骤操作：
+
+### 步骤 1: 停止现有容器
+
+```bash
+cd Linux/alert_manager
+docker-compose down
+```
+
+### 步骤 2: 清理 Consul 数据（重要！）
+
+**⚠️ 如果服务离线超过 7 天，必须清理 Consul 数据，否则无法启动！**
+
+```bash
+# 停止 Consul 容器
+docker-compose stop consul-north consul-south consul-test
+
+# 删除 Consul 容器
+docker-compose rm -f consul-north consul-south consul-test
+
+# 删除 Consul 数据 volumes
+docker volume rm alert_manager_consul_data_north alert_manager_consul_data_south alert_manager_consul_data_test 2>/dev/null || true
+```
+
+**为什么需要清理？**
+
+Consul 有安全机制：当服务器离线超过 168 小时（7天）后，会拒绝自动重新加入集群。错误信息：
+```
+[ERROR] agent: startup error: error="refusing to rejoin cluster because server has been offline for more than the configured server_rejoin_age_max (168h0m0s) - consider wiping your data dir"
+```
+
+### 步骤 3: 启动 Consul 服务（三套环境）
+
+```bash
+docker-compose up -d consul-north consul-south consul-test
+```
+
+等待 Consul 启动并检查状态：
+
+```bash
+# 等待 15-20 秒
+sleep 15
+
+# 检查 Consul 状态（应该显示 healthy）
+docker ps | grep consul
+
+# 验证 Consul 是否正常
+curl -s http://localhost:8500/v1/status/leader  # North
+curl -s http://localhost:8501/v1/status/leader  # South
+curl -s http://localhost:8502/v1/status/leader  # Test
+```
+
+### 步骤 4: 启动 Exporter 服务
+
+```bash
+docker-compose up -d node-exporter-north node-exporter-south node-exporter-test windows-exporter-north windows-exporter-south windows-exporter-test
+```
+
+### 步骤 5: 启动 Prometheus 服务
+
+```bash
+docker-compose up -d prometheus-north prometheus-south prometheus-test
+```
+
+### 步骤 6: 启动 Thanos 和 Alertmanager
+
+```bash
+docker-compose up -d thanos-sidecar-north thanos-sidecar-south thanos-sidecar-test thanos-query-north thanos-query-south thanos-query-test alertmanager-north alertmanager-south alertmanager-test
+```
+
+### 步骤 7: 运行初始化脚本（注册服务到 Consul）
+
+等待服务就绪后运行初始化：
+
+```bash
+# 等待服务启动
+sleep 10
+
+# 运行初始化脚本
+docker-compose up -d consul-init-north consul-init-south consul-init-test
+
+# 等待初始化完成
+sleep 10
+
+# 检查初始化状态
+docker ps -a | grep consul-init
+```
+
+### 步骤 8: 运行健康检查
+
+```bash
+docker-compose up -d health-check-init
+
+# 查看健康检查日志
+docker logs -f health-check-init
+```
+
+### 步骤 9: 验证所有服务
+
+```bash
+# 查看所有服务状态
+docker-compose ps
+
+# 检查服务访问
+curl -s http://localhost:8500/v1/status/leader  # Consul North
+curl -s http://localhost:9090/-/ready           # Prometheus North
+curl -s http://localhost:8501/v1/status/leader  # Consul South
+curl -s http://localhost:9091/-/ready           # Prometheus South
 ```
 
 ## 🌐 服务端口映射
@@ -78,6 +175,204 @@ docker logs consul-init-test    # Test环境初始化日志
 - **Thanos Query**: http://localhost:10905
 - **Alertmanager**: http://localhost:9095
 
+## 🐛 故障排查
+
+### ❌ 问题 1: Consul 无法启动 - "refusing to rejoin cluster"
+
+**错误信息**：
+```
+[ERROR] agent: startup error: error="refusing to rejoin cluster because server has been offline for more than the configured server_rejoin_age_max (168h0m0s) - consider wiping your data dir"
+```
+
+**原因**：
+- Consul 服务器离线超过 168 小时（7天）
+- 旧的数据目录包含过期的集群状态信息
+- Consul 安全机制拒绝自动重新加入集群
+
+**解决方案**：
+
+```bash
+# 1. 停止所有 Consul 容器
+docker-compose stop consul-north consul-south consul-test
+
+# 2. 删除 Consul 容器
+docker-compose rm -f consul-north consul-south consul-test
+
+# 3. 删除 Consul 数据 volumes
+docker volume rm alert_manager_consul_data_north alert_manager_consul_data_south alert_manager_consul_data_test
+
+# 4. 重新启动 Consul
+docker-compose up -d consul-north consul-south consul-test
+
+# 5. 等待并验证
+sleep 20
+docker ps | grep consul
+curl -s http://localhost:8500/v1/status/leader
+```
+
+**预防措施**：
+- 如果计划长期停止服务，建议先备份数据再清理 volumes
+- 或者定期重启服务（7天内至少重启一次）
+- 开发环境可以考虑不持久化 Consul 数据
+
+### ❌ 问题 2: Consul 健康检查失败
+
+**检查方法**：
+```bash
+# 查看 Consul 容器状态
+docker ps -a | grep consul
+
+# 查看 Consul 日志
+docker logs consul-north --tail=50
+docker logs consul-south --tail=50
+docker logs consul-test --tail=50
+
+# 检查健康检查详情
+docker inspect consul-north --format='{{json .State.Health}}' | python3 -m json.tool
+```
+
+**常见原因**：
+- 端口被占用
+- 数据目录权限问题
+- 网络配置问题
+
+**解决方案**：
+```bash
+# 检查端口占用
+netstat -tulpn | grep -E ":(8500|8501|8502)"
+
+# 检查容器网络
+docker network inspect alert_manager_monitoring
+
+# 重启 Consul 服务
+docker-compose restart consul-north consul-south consul-test
+```
+
+### ❌ 问题 3: 初始化容器一直运行或失败
+
+**检查方法**：
+```bash
+# 查看初始化容器状态
+docker ps -a | grep consul-init
+
+# 查看初始化日志
+docker logs consul-init-north
+docker logs consul-init-south
+docker logs consul-init-test
+```
+
+**常见原因**：
+- Consul 服务未就绪
+- 网络连接问题
+- 脚本执行错误
+
+**解决方案**：
+```bash
+# 确保 Consul 已就绪
+docker ps | grep consul  # 应该显示 healthy
+
+# 手动运行初始化脚本
+docker-compose exec consul-init-north sh /src/init_services.sh
+
+# 重新运行初始化
+docker-compose up -d --force-recreate consul-init-north consul-init-south consul-init-test
+```
+
+### ❌ 问题 4: 健康检查容器失败
+
+**检查方法**：
+```bash
+# 查看健康检查日志
+docker logs health-check-init
+
+# 检查健康检查容器状态
+docker ps -a | grep health-check-init
+```
+
+**解决方案**：
+```bash
+# 检查依赖服务是否都正常
+docker-compose ps
+
+# 手动测试服务端点
+curl http://localhost:9090/-/ready  # Prometheus North
+curl http://localhost:9100/metrics  # Node Exporter North
+
+# 重新运行健康检查
+docker-compose up -d --force-recreate health-check-init
+```
+
+### ❌ 问题 5: 端口冲突
+
+**检查方法**：
+```bash
+# 检查端口占用
+netstat -tulpn | grep -E ":(8500|8501|8502|9090|9091|9092)"
+
+# 或者使用 lsof
+lsof -i :8500
+lsof -i :9090
+```
+
+**解决方案**：
+```bash
+# 停止占用端口的进程
+# 或者修改 docker-compose.yml 中的端口映射
+```
+
+## 🔍 验证部署状态
+
+### 1. 检查容器状态
+
+```bash
+# 查看所有容器状态
+docker-compose ps
+
+# 查看特定服务
+docker ps -a | grep -E "(consul|prometheus|thanos|alert|exporter)"
+
+# 检查各环境Consul健康状态
+curl -s http://localhost:8500/v1/status/leader  # North
+curl -s http://localhost:8501/v1/status/leader  # South  
+curl -s http://localhost:8502/v1/status/leader  # Test
+```
+
+### 2. 检查Prometheus服务
+
+```bash
+# 检查各环境Prometheus就绪状态
+curl -s http://localhost:9090/-/ready  # North
+curl -s http://localhost:9091/-/ready  # South
+curl -s http://localhost:9092/-/ready  # Test
+```
+
+### 3. 验证指标可用性
+
+```bash
+# 检查 Node Exporter 指标
+curl -s http://localhost:9100/metrics | grep node_cpu_seconds_total
+
+# 检查 Process Exporter 指标  
+curl -s http://localhost:9256/metrics | grep namedprocess
+
+# 检查 Prometheus 中的指标
+curl -s 'http://localhost:9090/api/v1/query?query=up'
+```
+
+### 4. 验证服务注册
+
+```bash
+# 查看各环境注册的服务
+curl -s http://localhost:8500/v1/agent/services  # North
+curl -s http://localhost:8501/v1/agent/services  # South
+curl -s http://localhost:8502/v1/agent/services  # Test
+
+# 检查服务健康状态
+curl -s http://localhost:8500/v1/health/state/any  # North
+curl -s http://localhost:8501/v1/health/state/any  # South
+curl -s http://localhost:8502/v1/health/state/any  # Test
+```
+
 ## 🐳 自动化健康检查
 
 ### 🎯 健康检查功能
@@ -92,7 +387,7 @@ docker logs consul-init-test    # Test环境初始化日志
 ### 📋 依赖关系
 
 初始化容器会等待以下服务就绪：
-- ✅ Consul 服务 (North/South/Test)
+- ✅ Consul 服务 (North/South/Test) - 必须健康
 - ✅ Prometheus 服务 (North/South/Test)  
 - ✅ Node Exporter 服务 (North/South/Test)
 - ✅ Process Exporter 服务 (North/South/Test)
@@ -103,7 +398,7 @@ docker logs consul-init-test    # Test环境初始化日志
 - **退出码 0**：✅ 所有服务正常
 - **退出码 1**：❌ 部分服务异常
 
-## 📁 Exporter 配置结构
+## 📁 项目结构
 
 ```
 Linux/alert_manager/
@@ -127,8 +422,7 @@ Linux/alert_manager/
 │   ├── process-exporter_test/
 │   │   └── config.yml         # 测试环境 Process Exporter 配置
 │   ├── windows-metrics/        # Windows Exporter 模拟数据
-│   └── process-exporter/       # Process Exporter 通用配置│   └── node-exporter.yml      # 北中心 Node Exporter 配置
-├── node-exporter_south/
+│   └── process-exporter/       # Process Exporter 通用配置
 ├── consul_config_north/        # North环境Consul配置
 │   ├── consul.json            # Consul配置 (8500端口)
 │   └── init_services.sh       # 服务注册脚本
@@ -139,8 +433,14 @@ Linux/alert_manager/
 │   ├── consul.json            # Consul配置 (8502端口)
 │   └── init_services.sh       # 服务注册脚本
 ├── prometheus_north/           # North环境Prometheus配置
+│   ├── prometheus.yml
+│   └── alert.rules.yml
 ├── prometheus_south/           # South环境Prometheus配置
+│   ├── prometheus.yml
+│   └── alert.rules.yml
 ├── prometheus_test/            # Test环境Prometheus配置
+│   ├── prometheus.yml
+│   └── alert.rules.yml
 ├── docker-compose.yml         # 完整三套环境定义
 ├── start_exporters.sh         # 启动脚本
 ├── init-health-check.sh       # 健康检查脚本
@@ -158,54 +458,58 @@ Linux/alert_manager/
 | Test | `linux_test` | `192.168.100.201` | `9092` | 测试中心 |
 
 ### CPU 相关指标
-```go
-// 平均 CPU 使用率
-avgCpuQuery = `(1-avg(irate(node_cpu_seconds_total{mode="idle",job="linux_prod",instance="192.168.100.201"}[5m])) by (instance)) * 100`
 
-// 最大 CPU 使用率  
-maxCpuQuery = `max_over_time(((1-avg(irate(node_cpu_seconds_total{mode="idle",job="linux_prod",instance="192.168.100.201"}[5m])) by (instance)) * 100)[1h:])`
+```promql
+# 平均 CPU 使用率
+(1-avg(irate(node_cpu_seconds_total{mode="idle",job="linux_prod",instance="192.168.100.201"}[5m])) by (instance)) * 100
 
-// CPU 核心数
-cpuTotalQuery = `count(node_cpu_seconds_total{mode="idle", job="linux_prod",instance="192.168.100.201"}) by (instance)`
+# 最大 CPU 使用率  
+max_over_time(((1-avg(irate(node_cpu_seconds_total{mode="idle",job="linux_prod",instance="192.168.100.201"}[5m])) by (instance)) * 100)[1h:])
+
+# CPU 核心数
+count(node_cpu_seconds_total{mode="idle", job="linux_prod",instance="192.168.100.201"}) by (instance)
 ```
 
 ### 内存相关指标
-```go
-// 内存总量
-memTotalQuery = `node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}`
 
-// 空闲内存
-memFreeQuery = `node_memory_MemFree_bytes{job="linux_prod",instance="192.168.100.201"}`
+```promql
+# 内存总量
+node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}
 
-// 缓冲区内存
-memBufferQuery = `node_memory_Buffers_bytes{job="linux_prod",instance="192.168.100.201"}`
+# 空闲内存
+node_memory_MemFree_bytes{job="linux_prod",instance="192.168.100.201"}
 
-// 缓存内存
-memCachedQuery = `node_memory_Cached_bytes{job="linux_prod",instance="192.168.100.201"}`
+# 缓冲区内存
+node_memory_Buffers_bytes{job="linux_prod",instance="192.168.100.201"}
 
-// 内存使用率
-avgMemQuery = `((node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_MemFree_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_Buffers_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_Cached_bytes{job="linux_prod",instance="192.168.100.201"})/node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}*100)`
+# 缓存内存
+node_memory_Cached_bytes{job="linux_prod",instance="192.168.100.201"}
+
+# 内存使用率
+((node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_MemFree_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_Buffers_bytes{job="linux_prod",instance="192.168.100.201"}-node_memory_Cached_bytes{job="linux_prod",instance="192.168.100.201"})/node_memory_MemTotal_bytes{job="linux_prod",instance="192.168.100.201"}*100)
 ```
 
 ### 系统负载指标
-```go
-// 1分钟负载
-load1Query = `node_load1{job="linux_prod",instance="192.168.100.201"}`
 
-// 5分钟负载
-load5Query = `node_load5{job="linux_prod",instance="192.168.100.201"}`
+```promql
+# 1分钟负载
+node_load1{job="linux_prod",instance="192.168.100.201"}
 
-// 15分钟负载
-load15Query = `node_load15{job="linux_prod",instance="192.168.100.201"}`
+# 5分钟负载
+node_load5{job="linux_prod",instance="192.168.100.201"}
+
+# 15分钟负载
+node_load15{job="linux_prod",instance="192.168.100.201"}
 ```
 
 ### 进程/线程指标
-```go
-// 进程数 (使用 process-exporter)
-processQuery = `namedprocess_namegroup_num_procs{job="process-exporter"}`
 
-// 线程数 (使用 process-exporter)  
-threadQuery = `namedprocess_namegroup_num_threads{job="process-exporter"}`
+```promql
+# 进程数 (使用 process-exporter)
+namedprocess_namegroup_num_procs{job="process-exporter"}
+
+# 线程数 (使用 process-exporter)  
+namedprocess_namegroup_num_threads{job="process-exporter"}
 ```
 
 ### 📈 监控指标对应表
@@ -228,6 +532,7 @@ threadQuery = `namedprocess_namegroup_num_threads{job="process-exporter"}`
 - **健康检查**: 自动验证所有服务状态和指标可用性
 
 ### 服务依赖关系
+
 ```
 health-check-init (全局健康检查容器)
 ├── depends_on: consul-{env} (健康检查通过)
@@ -244,110 +549,23 @@ consul-init-{env} (环境初始化容器)
 └── depends_on: node-exporter-{env} (服务启动)
 ```
 
-## 🔍 验证部署状态
-
-### 1. 检查容器状态
-```bash
-# 查看所有容器状态
-docker ps -a | grep -E "(consul|prometheus|thanos|alert|exporter)"
-
-# 检查各环境Consul健康状态
-curl -s http://localhost:8500/v1/status/leader  # North
-curl -s http://localhost:8501/v1/status/leader  # South  
-curl -s http://localhost:8502/v1/status/leader  # Test
-```
-
-### 2. 检查Prometheus服务
-```bash
-# 检查各环境Prometheus就绪状态
-curl -s http://localhost:9090/-/ready  # North
-curl -s http://localhost:9091/-/ready  # South
-curl -s http://localhost:9092/-/ready  # Test
-```
-
-### 3. 验证指标可用性
-```bash
-# 检查 Node Exporter 指标
-curl -s http://localhost:9100/metrics | grep node_cpu_seconds_total
-
-# 检查 Process Exporter 指标  
-curl -s http://localhost:9256/metrics | grep namedprocess
-
-# 检查 Prometheus 中的指标
-curl -s 'http://localhost:9090/api/v1/query?query=up'
-```
-
-### 4. 验证标签配置
-```bash
-# 检查环境标签
-curl -s 'http://localhost:9090/api/v1/query?query=node_memory_MemTotal_bytes' | jq '.data.result[].metric'
-```
-
-### 5. 验证服务注册
-```bash
-# 查看各环境注册的服务
-curl -s http://localhost:8500/v1/agent/services  # North
-curl -s http://localhost:8501/v1/agent/services  # South
-curl -s http://localhost:8502/v1/agent/services  # Test
-
-# 检查服务健康状态
-curl -s http://localhost:8500/v1/health/state/any  # North
-curl -s http://localhost:8501/v1/health/state/any  # South
-curl -s http://localhost:8502/v1/health/state/any  # Test
-```
-
-## 📝 使用示例
-
-### 启动并监控
-```bash
-# 启动所有服务
-./start_exporters.sh
-
-# 查看健康检查进度
-docker logs -f health-check-init
-
-# 检查服务状态
-docker-compose ps
-```
-
-### 重启特定环境
-```bash
-# 重启 North 环境
-docker-compose restart prometheus-north node-exporter-north consul-north
-
-# 重新运行健康检查
-docker-compose up -d health-check-init
-```
-
-### 调试问题
-```bash
-# 查看所有容器状态
-docker-compose ps
-
-# 查看特定服务日志
-docker logs prometheus-north
-docker logs node-exporter-north
-docker logs consul-north
-
-# 查看健康检查详情
-docker logs health-check-init
-```
-
 ## 🛠️ 环境管理
 
 ### 单独启动某个环境
+
 ```bash
 # 只启动North环境
-docker-compose up -d consul-north prometheus-north thanos-sidecar-north thanos-query-north alertmanager-north node-exporter-north windows-exporter-north process-exporter-north consul-init-north
+docker-compose up -d consul-north prometheus-north thanos-sidecar-north thanos-query-north alertmanager-north node-exporter-north windows-exporter-north consul-init-north
 
 # 只启动South环境  
-docker-compose up -d consul-south prometheus-south thanos-sidecar-south thanos-query-south alertmanager-south node-exporter-south windows-exporter-south process-exporter-south consul-init-south
+docker-compose up -d consul-south prometheus-south thanos-sidecar-south thanos-query-south alertmanager-south node-exporter-south windows-exporter-south consul-init-south
 
 # 只启动Test环境
-docker-compose up -d consul-test prometheus-test thanos-sidecar-test thanos-query-test alertmanager-test node-exporter-test windows-exporter-test process-exporter-test consul-init-test
+docker-compose up -d consul-test prometheus-test thanos-sidecar-test thanos-query-test alertmanager-test node-exporter-test windows-exporter-test consul-init-test
 ```
 
 ### 重新初始化特定环境
+
 ```bash
 # 重新初始化North环境
 docker-compose up -d --force-recreate consul-init-north
@@ -360,21 +578,32 @@ docker-compose up -d --force-recreate consul-init-test
 ```
 
 ### 停止特定环境
+
 ```bash
 # 停止North环境
-docker-compose stop consul-north prometheus-north thanos-sidecar-north thanos-query-north alertmanager-north node-exporter-north windows-exporter-north process-exporter-north
+docker-compose stop consul-north prometheus-north thanos-sidecar-north thanos-query-north alertmanager-north node-exporter-north windows-exporter-north
 
 # 停止South环境
-docker-compose stop consul-south prometheus-south thanos-sidecar-south thanos-query-south alertmanager-south node-exporter-south windows-exporter-south process-exporter-south
+docker-compose stop consul-south prometheus-south thanos-sidecar-south thanos-query-south alertmanager-south node-exporter-south windows-exporter-south
 
 # 停止Test环境
-docker-compose stop consul-test prometheus-test thanos-sidecar-test thanos-query-test alertmanager-test node-exporter-test windows-exporter-test process-exporter-test
+docker-compose stop consul-test prometheus-test thanos-sidecar-test thanos-query-test alertmanager-test node-exporter-test windows-exporter-test
+```
+
+### 完全清理（包括数据）
+
+```bash
+# 停止所有服务
+docker-compose down
+
+# 删除所有 volumes（⚠️ 会丢失所有数据）
+docker volume rm $(docker volume ls -q | grep alert_manager) 2>/dev/null || true
 ```
 
 ## 🔧 配置修改说明
 
 ### 1. Node Exporter 配置
-- 配置文件位置：`node-exporter_{env}/node-exporter.yml`
+- 配置文件位置：`exporter/node-exporter_{env}/node-exporter.yml`
 - 主要配置项：
   - `collectors.enabled`: 启用的收集器列表
   - `filesystem.mount-points-exclude`: 文件系统过滤规则
@@ -382,7 +611,7 @@ docker-compose stop consul-test prometheus-test thanos-sidecar-test thanos-query
   - `environment`: 环境标识标签
 
 ### 2. Windows Exporter 配置  
-- 配置文件位置：`windows-exporter_{env}/config.yml`
+- 配置文件位置：`exporter/windows-exporter_{env}/config.yml`
 - 主要配置项：
   - `collectors.enabled`: 启用的收集器列表
   - `collector.process`: 进程监控配置
@@ -390,28 +619,30 @@ docker-compose stop consul-test prometheus-test thanos-sidecar-test thanos-query
   - `global_labels`: 全局标签
 
 ### 3. Process Exporter 配置
-- 配置文件位置：`process-exporter_{env}/config.yml`
+- 配置文件位置：`exporter/process-exporter_{env}/config.yml`
 - 主要配置项：
   - `process_names`: 进程匹配规则
   - `metrics`: 指标收集配置
   - `environment`: 环境标识
 
 ### 修改特定环境配置
+
 ```bash
 # 编辑North环境Consul配置
-vim Linux/alert_manager/consul_config_north/consul.json
+vim consul_config_north/consul.json
 
 # 编辑South环境初始化脚本
-vim Linux/alert_manager/consul_config_south/init_services.sh
+vim consul_config_south/init_services.sh
 
 # 编辑Test环境配置
-vim Linux/alert_manager/consul_config_test/consul.json
+vim consul_config_test/consul.json
 
 # 编辑Node Exporter配置
-vim Linux/alert_manager/exporter/node-exporter_north/node-exporter.yml
+vim exporter/node-exporter_north/node-exporter.yml
 ```
 
 ### 添加新服务到特定环境
+
 1. 在对应环境的 `init_services.sh` 中添加服务注册代码
 2. 在 `docker-compose.yml` 中添加对应环境的服务定义
 3. 重新启动对应环境的初始化容器
@@ -419,6 +650,7 @@ vim Linux/alert_manager/exporter/node-exporter_north/node-exporter.yml
 ## 🔧 自定义健康检查配置
 
 ### 修改健康检查超时
+
 编辑 `init-health-check.sh`：
 ```bash
 # 修改等待超时时间（秒）
@@ -426,6 +658,7 @@ local max_attempts=30  # 默认30次，每次5秒 = 150秒
 ```
 
 ### 添加新的检查项
+
 在 `init-health-check.sh` 中添加：
 ```bash
 # 检查自定义服务
@@ -433,83 +666,33 @@ check_service "http://my-service:8080/health" "My Custom Service"
 ```
 
 ### 跳过特定检查
+
 注释掉不需要的检查：
 ```bash
 # check_service "http://process-exporter-north:9256/metrics" "North Process Exporter"
 ```
 
-## 🐛 故障排查
-
-### 环境启动失败
-```bash
-# 检查特定环境容器日志
-docker logs consul-north
-docker logs prometheus-south  
-docker logs thanos-query-test
-
-# 检查端口占用情况
-netstat -tulpn | grep -E ":(8500|8501|8502|9090|9091|9092)"
-```
-
-### 服务注册问题
-```bash
-# 检查特定环境初始化日志
-docker logs consul-init-north
-docker logs consul-init-south
-docker logs consul-init-test
-
-# 手动运行初始化脚本
-docker-compose exec consul-init-north /tmp/init_services.sh
-```
-
-### 健康检查问题
-
-1. **初始化容器一直运行**
-   ```bash
-   # 检查依赖服务状态
-   docker-compose ps
-   # 查看初始化日志
-   docker logs health-check-init
-   ```
-
-2. **健康检查失败**
-   ```bash
-   # 查看具体错误
-   docker logs health-check-init
-   # 手动测试服务
-   curl http://localhost:9090/-/ready
-   ```
-
-3. **服务启动缓慢**
-   ```bash
-   # 增加启动等待时间
-   # 编辑 docker-compose.yml 中的 start_period
-   ```
-
-### 网络连通性问题
-```bash
-# 测试环境间隔离
-docker exec consul-north curl -f http://consul-south:8501/v1/status/leader  # 应该失败
-docker exec consul-north curl -f http://consul-north:8500/v1/status/leader  # 应该成功
-```
-
 ## 🚨 注意事项
 
-1. **进程指标**: `node_processes_pids` 和 `node_processes_threads` 指标在某些版本的 node-exporter 中可能不可用，建议使用 process-exporter 获取详细的进程信息
+1. **Consul 数据持久化**: Consul 数据存储在 Docker volumes 中，如果服务离线超过 7 天，需要清理 volumes 才能重新启动
 
-2. **权限要求**: Process Exporter 需要 `privileged: true` 和 `pid: host` 权限才能访问主机进程
+2. **进程指标**: `node_processes_pids` 和 `node_processes_threads` 指标在某些版本的 node-exporter 中可能不可用，建议使用 process-exporter 获取详细的进程信息
 
-3. **时间窗口**: 查询中的 `[1d]` 时间窗口在新启动的环境中可能没有足够数据，建议使用 `[5m]` 或 `[1h]` 进行测试
+3. **权限要求**: Process Exporter 需要 `privileged: true` 和 `pid: host` 权限才能访问主机进程
 
-4. **网络隔离**: 所有服务都在 `monitoring` 网络中，容器间通过服务名称通信
+4. **时间窗口**: 查询中的 `[1d]` 时间窗口在新启动的环境中可能没有足够数据，建议使用 `[5m]` 或 `[1h]` 进行测试
 
-5. **环境隔离**: 三套环境在容器网络层面是隔离的，各自独立运行
+5. **网络隔离**: 所有服务都在 `monitoring` 网络中，容器间通过服务名称通信
 
-6. **端口规划**: 严格按照端口段分配，避免冲突
+6. **环境隔离**: 三套环境在容器网络层面是隔离的，各自独立运行
 
-7. **资源消耗**: 三套环境会消耗较多系统资源，建议在配置较高的机器上运行
+7. **端口规划**: 严格按照端口段分配，避免冲突
 
-8. **数据持久化**: 各环境数据通过Docker volume独立持久化
+8. **资源消耗**: 三套环境会消耗较多系统资源，建议在配置较高的机器上运行
+
+9. **数据持久化**: 各环境数据通过Docker volume独立持久化
+
+10. **定期维护**: 如果计划长期停止服务，建议先备份数据，或定期重启（7天内至少一次）
 
 ## 📈 性能优化
 
@@ -530,5 +713,5 @@ docker exec consul-north curl -f http://consul-north:8500/v1/status/leader  # �
 
 🎉 **现在你可以一键部署三套完整的监控环境，包含自动化健康检查和完整的 Exporter 配置！**
 
-**📝 最后更新**: 2024-07-30
+**📝 最后更新**: 2025-11-27
 **🔧 维护者**: 系统管理团队

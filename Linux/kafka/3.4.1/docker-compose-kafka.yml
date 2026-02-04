@@ -49,7 +49,7 @@ services:
       # 每个分区最大 2GB
       KAFKA_CFG_LOG_RETENTION_BYTES: "2147483648"
       # 日志保留时间（30分钟）
-      KAFKA_CFG_LOG_RETENTION_MS: "1800000"
+      KAFKA_CFG_LOG_RETENTION_MINUTES: "30"
       # 日志段大小（128MB），便于管理
       KAFKA_CFG_LOG_SEGMENT_BYTES: "134217728"
     ports:

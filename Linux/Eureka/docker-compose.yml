@@ -1,0 +1,28 @@
+networks:
+  eureka:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.22.1.0/24
+
+services:
+  # Eureka Server - 服务注册与发现中心
+  eureka-server:
+    image: springcloud/eureka:latest
+    container_name: eureka-server
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    environment:
+      - TZ=Asia/Shanghai
+      - JAVA_OPTS=-Xmx512m -Xms512m
+    networks:
+      eureka:
+        ipv4_address: 172.22.1.11
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8761/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
