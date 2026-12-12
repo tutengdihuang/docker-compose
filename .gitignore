@@ -18,4 +18,20 @@ redis-cluster/redis-6385/data/*
 redis-cluster/redis-6386/data/*
 redis-cluster/redis-6388/data/*
 
-*data/*
+# 各服务数据目录
+/Linux/clickhouse/data/
+/Linux/clickhouse/data_bak_*/
+/Linux/consul/consul_data/
+/Linux/etcd/etcd/data/
+/Linux/harbor/harbor/data/
+/Linux/kafka/*/kafka/
+/Linux/minio/data/
+/Linux/minio/*/minio/data/
+/Linux/postgresql/data/
+/Linux/rabbitmq/*/rabbitmq/data/
+/Linux/redis/**/data/
+/Linux/timescaledb/data/
+
+# 日志目录
+/Linux/**/logs/
+/Linux/**/log/
