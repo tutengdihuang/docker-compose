@@ -1,4 +1,3 @@
-version: '3'
 services:
   redis:
     image: registry.cn-hangzhou.aliyuncs.com/zhengqing/redis:7.0.5                    # 镜像'redis:7.0.5'
@@ -12,27 +11,11 @@ services:
     volumes:                            # 数据卷挂载路径设置,将本机目录映射到容器目录
       - "./redis/data:/data"
       - "./redis/config/redis.conf:/etc/redis/redis.conf"  # `redis.conf`文件内容`http://download.redis.io/redis-stable/redis.conf`
-      - "./redis/scripts:/scripts"      # 挂载初始化脚本目录
     ports:                              # 映射端口
       - "6379:6379"
-    healthcheck:                        # 健康检查，确保 Redis 启动后再执行初始化
+    healthcheck:
       test: ["CMD", "redis-cli", "-a", "123456", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 10s
-
-  redis-init:                           # 集群槽位初始化服务（单机版自动分配所有槽位）
-    image: registry.cn-hangzhou.aliyuncs.com/zhengqing/redis:7.0.5
-    container_name: redis-init
-    depends_on:
-      redis:
-        condition: service_healthy      # 等待 Redis 健康检查通过
-    restart: "no"                       # 初始化完成后不重启
-    environment:
-      REDIS_PASSWORD: "123456"
-      REDIS_HOST: "redis"               # 使用服务名连接
-      REDIS_PORT: "6379"
-    volumes:
-      - "./redis/scripts:/scripts"      # 挂载初始化脚本目录
-    command: ["/bin/bash", "/scripts/init-cluster-slots.sh"]

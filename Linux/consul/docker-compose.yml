@@ -1,4 +1,6 @@
-version: '3.7'
+volumes:
+  # 数据放在 Docker 托管卷内，避免 Mac 外置盘/绑定目录写 raft.db 时出现 I/O error
+  consul_data:
 
 services:
   consul:
@@ -6,16 +8,19 @@ services:
     container_name: consul
     restart: unless-stopped
     volumes:
-      - /mnt/mk_data/database/consul_data:/consul/data # 持久化数据目录‌:ml-citation{ref="1,2" data="citationList"}
+      # 需要宿主机可见目录时改回：./consul_data:/consul/data（Linux+稳定磁盘更稳妥）
+      - consul_data:/consul/data
     environment:
       - TZ=Asia/Shanghai
-      - CONSUL_BIND_INTERFACE=enp0s31f6 # 绑定指定网络接口‌:ml-citation{ref="4,5" data="citationList"}
-      - CONSUL_CLIENT_INTERFACE=enp0s31f6
     command: >
-      agent -server -bootstrap-expect=1 -ui -client=0.0.0.0 -data-dir=/consul/data -bind=192.168.1.200 -advertise=192.168.1.200
-    privileged: true # 解决容器权限问题‌:ml-citation{ref="2" data="citationList"}
-    cap_add:
-      - SYS_ADMIN
-      - DAC_READ_SEARCH
-      - NET_ADMIN # 容器网络管理权限‌:ml-citation{ref="5" data="citationList"}
-    network_mode: "host" # 使用主机网络模式‌:ml-citation{ref="4,5" data="citationList"}
+      agent -server -bootstrap-expect=1 -ui -client=0.0.0.0 -data-dir=/consul/data
+    ports:
+      - "8500:8500"
+      - "8300:8300"
+      - "8301:8301/tcp"
+      - "8301:8301/udp"
+      - "8302:8302/tcp"
+      - "8302:8302/udp"
+      - "8600:8600/tcp"
+      - "8600:8600/udp"
+    # Linux 物理机若需 host 网络 + 固定网卡，参见 run.md，并自行设置 -bind/-advertise

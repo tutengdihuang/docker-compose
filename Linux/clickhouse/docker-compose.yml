@@ -9,19 +9,15 @@ services:
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: 123456789
       CLICKHOUSE_DB: mk_data
-    volumes:
-      - ./data:/var/lib/clickhouse
-      - ./logs:/var/log/clickhouse-server
+      CLICKHOUSE_INIT_TIMEOUT: 60
     ports:
       - "8123:8123"
-      - "9100:9100"
+      - "9000:9000"
     volumes:
-      - /vol1/1000/clickhouse_data/conf/docker_related_config.xml:/etc/clickhouse-server/config.d/docker_related_config.xml:rw
-      - /vol1/1000/clickhouse_data/conf/config.xml:/etc/clickhouse-server/config.xml:rw
-      - /vol1/1000/clickhouse_data/conf/users.xml:/etc/clickhouse-server/users.xml:rw
-      - /etc/localtime:/etc/localtime:ro
-      - /vol1/1000/clickhouse_data/log:/var/log/clickhouse-server
-      - /vol1/1000/clickhouse_data/db:/var/lib/clickhouse:rw
+      - ./conf/config.xml:/etc/clickhouse-server/config.xml:rw
+      - ./conf/docker_related_config.xml:/etc/clickhouse-server/config.d/docker_related_config.xml:rw
+      - ./data:/var/lib/clickhouse:rw
+      - ./logs:/var/log/clickhouse-server:rw
   ch_client:
     image: yandex/clickhouse-client
     entrypoint:

@@ -23,7 +23,7 @@ https://github.com/dushixiang/kafka-map
 
 ![img.png](images/kafka-map-01.png)
 
-添加集群 eg: 172.22.6.21:9092,172.22.6.22:9093,172.22.6.23:9094
+添加集群 eg: 172.31.6.21:9092,172.31.6.22:9093,172.31.6.23:9094
 ![img.png](images/kafka-map-02.png)
 
 ![img.png](images/kafka-map-03.png)

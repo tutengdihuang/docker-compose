@@ -2,6 +2,8 @@
 
 服务发现和配置管理工具
 
+当前 `docker-compose.yml` 默认：Consul 数据使用 **Docker 命名卷 `consul_data`**（数据在 Docker 虚拟机磁盘内，可减少 Mac 外置盘绑定目录写 `raft.db` 时的 **I/O error**）；**桥接网络 + 端口映射**。Web UI：`http://127.0.0.1:8500`。若要在 Linux 上使用 NAS 或宿主机目录，把 `consul_data:/consul/data` 改回 `./consul_data` 或 `/mnt/...`（见下文）。
+
 ## SMB 挂载配置指南
 
 1. 备份和配置步骤
@@ -51,13 +53,14 @@ drwx------ 2 999 docker 0 Mar 5 01:51 ..
 
 ## 运行说明
 
-### 1. 设置数据目录权限
+### 1. 数据目录（二选一）
+
+**默认（本机 / Docker Desktop）：** 使用 compose 顶层 **`volumes: consul_data`**，无需手动建 `./consul_data`。
+
+**Linux + SMB（NAS）：** 先挂载 `/mnt/mk_data` 后，将 compose 中 `volumes` 改回 `/mnt/mk_data/database/consul_data:/consul/data`，再执行：
 
 ```bash
-# 创建数据目录
 sudo mkdir -p /mnt/mk_data/database/consul_data
-
-# 设置目录权限
 sudo chown -R 999:999 /mnt/mk_data/database/consul_data
 sudo chmod -R 700 /mnt/mk_data/database/consul_data
 ```
@@ -74,7 +77,7 @@ docker logs -f consul
 
 ### 3. 访问管理界面
 
-Web UI 地址：http://192.168.1.20:8500
+Web UI：`http://127.0.0.1:8500`（compose 已映射宿主机 `8500` → 容器）
 
 ### 4. 常用操作
 
@@ -96,12 +99,12 @@ docker compose down
   - 8600: DNS 服务
 
 - 数据目录：
-  - 容器内：/consul/data
-  - 主机：/mnt/mk_data/database/consul_data
+  - 容器内：`/consul/data`
+  - 主机（默认）：Docker 卷 **`consul_data`**（`docker volume inspect consul_consul_data` 查看挂载点）；若使用 SMB，见上文改为 `/mnt/mk_data/database/consul_data`
 
 - 环境变量：
-  - TZ: 时区设置
-  - CONSUL_BIND_INTERFACE: 绑定网络接口
+  - `TZ`：时区
+  - 使用 `network_mode: host` 且需绑定时，可在 `environment` 中设置 `CONSUL_BIND_INTERFACE` 等（接口名须与宿主机一致）
 
 ## 注意事项
 

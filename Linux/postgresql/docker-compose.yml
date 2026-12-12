@@ -1,84 +1,14 @@
+name: postgresql
+
 services:
-  postgresql:
-    image: postgres:14.5
-    container_name: postgresql
+  postgres-local:
+    # 当前 postgres-local 使用的 PostgreSQL 18.6 镜像，固定摘要避免 latest 后续升级。
+    image: postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+    container_name: postgres-local
     environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql:/var/lib/postgresql/data
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
     ports:
-      - 5432:5432
-    restart: always
-
-  postgresql-5433:
-    image: postgres:14.5
-    container_name: postgresql-5433
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
+      - "5432:5432"
     volumes:
-      - ~/data/postgresql-5433:/var/lib/postgresql/data
-    ports:
-      - 5433:5432
-    restart: always
-
-  postgresql-5434:
-    image: postgres:14.5
-    container_name: postgresql-5434
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql-5434:/var/lib/postgresql/data
-    ports:
-      - 5434:5432
-    restart: always
-
-  postgresql-5435:
-    image: postgres:14.5
-    container_name: postgresql-5435
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql-5435:/var/lib/postgresql/data
-    ports:
-      - 5435:5432
-    restart: always
-
-  postgresql-5436:
-    image: postgres:14.5
-    container_name: postgresql-5436
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql-5436:/var/lib/postgresql/data
-    ports:
-      - 5436:5432
-    restart: always
-
-  postgresql-5437:
-    image: postgres:14.5
-    container_name: postgresql-5437
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql-5437:/var/lib/postgresql/data
-    ports:
-      - 5437:5432
-    restart: always
-
-  postgresql-5438:
-    image: postgres:14.5
-    container_name: postgresql-5438
-    environment:
-      POSTGRES_PASSWORD: 123456
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - ~/data/postgresql-5438:/var/lib/postgresql/data
-    ports:
-      - 5438:5432
-    restart: always
+      - ./data:/var/lib/postgresql
+    restart: unless-stopped

@@ -1,8 +1,10 @@
 # Redis 单机版集群模式配置说明
 
+> **说明（已变更）：** `01-单机` 目录现已改为**普通单机**（`cluster-enabled no`），不再使用本文档中的集群槽位初始化。若需要 **Redis Cluster**，请使用 `../04-分片集群`。下文仅作历史参考。
+
 ## 概述
 
-此配置为单机版 Redis 集群模式，自动将所有 16384 个哈希槽分配给单个节点，解决 "CLUSTERDOWN Hash slot not served" 错误。
+此配置曾为单机版 Redis 集群模式，自动将所有 16384 个哈希槽分配给单个节点，解决 "CLUSTERDOWN Hash slot not served" 错误。
 
 ## 配置说明
 
