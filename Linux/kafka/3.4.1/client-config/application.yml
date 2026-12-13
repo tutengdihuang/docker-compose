@@ -1,0 +1,26 @@
+# Kafka 客户端配置 —— Spring Boot
+# 宿主机接入示例（bootstrap-servers 用 127.0.0.1:9092）
+# 容器内接入改为 kafka:29092，并在该服务的 networks 中加入外部网络 341_kafka
+
+spring:
+  kafka:
+    bootstrap-servers: 127.0.0.1:9092
+    security:
+      protocol: SASL_PLAINTEXT
+    properties:
+      sasl.mechanism: PLAIN
+      sasl.jaas.config: org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="admin-secret";
+      # 目标 topic 不存在时不阻塞启动
+      listener.missing-topics-fatal: false
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # 发送失败自动重试（0 表示不重试）
+      retries: 3
+    consumer:
+      group-id: my-app-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      concurrency: 3

@@ -25,14 +25,10 @@ services:
       - "kafka_data:/bitnami/kafka/data"
       - "./logs:/opt/bitnami/kafka/logs"
     command: >
-      bash -c "
-      export KAFKA_OPTS='-Djava.security.auth.login.config=/opt/bitnami/kafka/config/kafka_jaas.conf' &&
-      if [ ! -f /bitnami/kafka/data/meta.properties ]; then
+      bash -c " export KAFKA_OPTS='-Djava.security.auth.login.config=/opt/bitnami/kafka/config/kafka_jaas.conf' && if [ ! -f /bitnami/kafka/data/meta.properties ]; then
         echo 'Formatting storage directories...' &&
         /opt/bitnami/kafka/bin/kafka-storage.sh format -t abcdefghijklmnopqrstuv -c /opt/bitnami/kafka/config/server.properties
-      fi &&
-      exec /opt/bitnami/kafka/bin/kafka-server-start.sh /opt/bitnami/kafka/config/server.properties
-      "
+      fi && exec /opt/bitnami/kafka/bin/kafka-server-start.sh /opt/bitnami/kafka/config/server.properties "
     logging:
       driver: "json-file"
       options:
